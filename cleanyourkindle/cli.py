@@ -1,0 +1,189 @@
+"""ckindle: jailbreak, customise and fill your Kindle, over USB or Wi-Fi."""
+from __future__ import annotations
+
+import argparse
+import sys
+import tempfile
+from pathlib import Path
+
+from . import firmware as fwm
+from .device import SSH, State, connect, usb_root, usb_seen_as_mtp
+
+
+def cmd_detect(a, st: State):
+    if a.model:
+        st.model = a.model
+    if a.firmware:
+        fwm.parse(a.firmware)
+        st.firmware = a.firmware
+    root = usb_root()
+    print(f"USB mount : {root or ('seen but MTP-only (use OpenMTP or Wi-Fi)' if usb_seen_as_mtp() else 'none')}")
+    if st.host:
+        try:
+            fw = SSH(st.host, st.port).firmware()
+            print(f"Wi-Fi/SSH : root@{st.host}:{st.port} -> {fw}")
+            st.firmware = ".".join(map(str, fwm.parse(fw)))
+            st.jailbroken = True
+        except Exception as e:  # noqa: BLE001
+            print(f"Wi-Fi/SSH : {st.host}:{st.port} unreachable ({e})")
+    st.save()
+    print(f"Model     : {st.model}  ({'x'.join(map(str, fwm.MODELS[st.model][:2]))} px)")
+    print(f"Firmware  : {st.firmware or 'unknown: pass --firmware (Settings > Device Options > Device Info)'}")
+    if st.firmware:
+        ms = fwm.methods_for(st.firmware)
+        print(f"Jailbreak : {', '.join(m.name for m in ms) or 'none known'}  (best first)")
+        print(f"KOReader  : {fwm.koreader_flavour(st.firmware)} build")
+        print("Keep the Kindle in Airplane mode until updates are blocked, or Amazon may update it.")
+
+
+def cmd_connect(a, st: State):
+    st.host, st.port = a.host, a.port
+    fw = SSH(a.host, a.port).firmware()
+    st.firmware = ".".join(map(str, fwm.parse(fw)))
+    st.jailbroken = True
+    st.save()
+    print(f"Connected to root@{a.host}:{a.port}, firmware {fw}. Saved for next time.")
+
+
+def cmd_doctor(a, st: State):
+    from . import ops
+    t = connect(st, a.via)
+    print(f"Transport : {t.name}")
+    print(f"OTA block : {'yes' if t.exists(ops.OTA_BLOCKER) else 'NO (run `ckindle block-updates`)'}")
+    for rel, what in (("extensions/kual", "KUAL"), ("extensions/MRInstaller", "MRPI"),
+                      ("koreader", "KOReader"), ("extensions/cleanyourkindle", "CleanYourKindle menu"),
+                      ("cleanyourkindle/dashboard.png", "Dashboard image")):
+        print(f"{what:<22}: {'ok' if t.exists(rel) else 'missing'}")
+    print("Sources   : https://kindlemodding.org  ·  https://github.com/koreader/koreader")
+
+
+def cmd_backup(a, st):
+    from . import ops
+    ops.backup(connect(st, a.via))
+
+
+def cmd_block(a, st):
+    from . import ops
+    ops.block_ota(connect(st, a.via), st)
+
+
+def cmd_unblock(a, st):
+    from . import ops
+    ops.unblock_ota(connect(st, a.via), st)
+
+
+def cmd_jailbreak(a, st: State):
+    from . import ops
+    if not st.firmware:
+        sys.exit("Firmware unknown. Run: ckindle detect --firmware 5.x.y.z")
+    if a.dry_run:
+        for m in fwm.methods_for(st.firmware):
+            print(f"- {m.name}: {m.note}\n  {m.guide}")
+        return
+    ops.jailbreak(connect(st, a.via), st, a.method)
+
+
+def cmd_setup(a, st):
+    from . import ops
+    ops.setup(connect(st, a.via), st, with_koreader=not a.no_koreader)
+
+
+def cmd_extras(a, st):
+    from . import ops
+    ops.install_extras(connect(st, a.via))
+
+
+def cmd_add(a, st):
+    from . import books
+    t = None if a.dry_run else connect(st, a.via)
+    books.add(t, [Path(p) for p in a.paths], st.model, manga=not a.ltr, stock=a.stock,
+              collection=a.into, dry_run=a.dry_run)
+
+
+def cmd_dashboard(a, st: State):
+    from . import books, dashboard
+    cfg = dashboard.load_config(a.config)
+    t = None
+    stats, lib = None, None
+    if not a.preview:
+        t = connect(st, a.via)
+        tmp = Path(tempfile.mkdtemp())
+        if t.get("koreader/settings/statistics.sqlite3", tmp / "stats.sqlite3"):
+            stats = tmp / "stats.sqlite3"
+        lib = books.library(t)
+    img = dashboard.render(cfg, st.model, stats_db=stats, library=lib)
+    out = Path(a.out) if a.out else (dashboard.REPO_ROOT / "dashboard" / "preview.png")
+    img.save(out)
+    print(f"Rendered {img.width}x{img.height} -> {out}")
+    if t:
+        t.put(out, "cleanyourkindle/dashboard.png")
+        print("Sent to the Kindle. KUAL > CleanYourKindle > Show dashboard, or lock the Kindle in KOReader.")
+        if t.name == "ssh":
+            try:
+                t.shell("/mnt/us/extensions/cleanyourkindle/bin/show.sh >/dev/null 2>&1 &")
+            except RuntimeError:
+                pass
+
+
+def cmd_restore(a, st):
+    from . import ops
+    ops.restore(connect(st, a.via), st)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="ckindle", description=__doc__)
+    p.add_argument("--via", choices=["auto", "usb", "ssh"], default="auto", help="how to reach the Kindle")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("detect", help="find the Kindle, record model + firmware, pick a jailbreak")
+    s.add_argument("--model", choices=sorted(fwm.MODELS))
+    s.add_argument("--firmware", help="e.g. 5.16.2.1.1")
+    s.set_defaults(fn=cmd_detect)
+
+    s = sub.add_parser("connect", help="use Wi-Fi (SSH) from now on")
+    s.add_argument("host")
+    s.add_argument("--port", type=int, default=2222, help="2222 = KOReader SSH, 22 = USBNetLite")
+    s.set_defaults(fn=cmd_connect)
+
+    sub.add_parser("doctor", help="check what is installed").set_defaults(fn=cmd_doctor)
+    sub.add_parser("backup", help="copy books + settings to ~/.cleanyourkindle/backup").set_defaults(fn=cmd_backup)
+    sub.add_parser("block-updates", help="stop Amazon OTA updates (keeps the jailbreak)").set_defaults(fn=cmd_block)
+    sub.add_parser("allow-updates", help="undo block-updates").set_defaults(fn=cmd_unblock)
+
+    s = sub.add_parser("jailbreak", help="stage the right jailbreak for your firmware")
+    s.add_argument("--method", choices=["winterbreak", "languagebreak"])
+    s.add_argument("--dry-run", action="store_true", help="only show the options")
+    s.set_defaults(fn=cmd_jailbreak)
+
+    s = sub.add_parser("setup", help="after jailbreak: hotfix, KUAL, MRPI, KOReader, dashboard menu")
+    s.add_argument("--no-koreader", action="store_true")
+    s.set_defaults(fn=cmd_setup)
+    sub.add_parser("install-extras", help="(re)install only our KUAL menu + KOReader UI patch").set_defaults(fn=cmd_extras)
+
+    s = sub.add_parser("add", help="add books, comics or manga (files or folders)")
+    s.add_argument("paths", nargs="+")
+    s.add_argument("--ltr", action="store_true", help="comics read left-to-right (default: manga RTL)")
+    s.add_argument("--stock", action="store_true", help="convert for the stock reader instead of KOReader")
+    s.add_argument("--into", help="folder under documents/ (default books/manga/comics)")
+    s.add_argument("--dry-run", action="store_true")
+    s.set_defaults(fn=cmd_add)
+
+    s = sub.add_parser("dashboard", help="render the dashboard and send it to the Kindle")
+    s.add_argument("--config", help="layout file (default dashboard/dashboard.toml)")
+    s.add_argument("--preview", action="store_true", help="render locally only")
+    s.add_argument("--out", help="where to save the PNG")
+    s.set_defaults(fn=cmd_dashboard)
+
+    sub.add_parser("restore", help="remove what this tool added and re-allow updates").set_defaults(fn=cmd_restore)
+
+    a = p.parse_args(argv)
+    st = State.load()
+    try:
+        a.fn(a, st)
+    except RuntimeError as e:
+        sys.exit(f"error: {e}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

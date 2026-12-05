@@ -1,0 +1,3 @@
+Pillow>=10
+# optional, for manga/comics:
+kindlecomicconverter>=7

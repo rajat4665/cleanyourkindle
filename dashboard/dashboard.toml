@@ -1,0 +1,48 @@
+# CleanYourKindle dashboard layout.
+# Edit, then run:  ckindle dashboard --preview   (renders dashboard/preview.png)
+#                  ckindle dashboard             (renders and sends it to the Kindle)
+#
+# rows    : top to bottom. `height` is relative (a row with height 2 is twice as tall).
+# widgets : left to right inside a row. `weight` is relative width.
+# types   : header, calendar, weather, reading, library, todo, quote, text, image
+# todo    : prefix an item with "~" to tick it off.
+
+name = "Rajat"          # used by the header greeting
+# model = "pw5"         # override the model saved by `ckindle detect` (pw3/pw4/pw5/pw6)
+margin = 56
+gap = 40
+landscape = false
+
+[[rows]]
+height = 0.9
+widgets = [{ type = "header" }]
+
+[[rows]]
+height = 1.6
+widgets = [
+  { type = "reading", weight = 1.2 },
+  { type = "calendar", weight = 1, first_weekday = 0 },   # 0 = Monday, 6 = Sunday
+]
+
+[[rows]]
+height = 1.25
+widgets = [
+  # Coordinates of your city. Free Open-Meteo API, no key needed.
+  { type = "weather", label = "Weather", lat = 28.61, lon = 77.21, units = "metric" },
+]
+
+[[rows]]
+height = 1.4
+widgets = [
+  { type = "todo", weight = 1, items = ["Finish chapter 12", "~Charge the Kindle", "Add new manga volumes"] },
+  { type = "quote", weight = 1.2, quotes = [
+      ["A reader lives a thousand lives before he dies. The man who never reads lives only one.", "George R. R. Martin"],
+      ["Until I feared I would lose it, I never loved to read. One does not love breathing.", "Harper Lee"],
+      ["There is no friend as loyal as a book.", "Ernest Hemingway"],
+  ] },
+]
+
+[[rows]]
+height = 0.6
+divider = false
+widgets = [{ type = "library" }]
