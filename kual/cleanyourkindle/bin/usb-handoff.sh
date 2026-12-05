@@ -11,6 +11,8 @@ MOUNTS=${CKY_MOUNTS:-/proc/mounts}
 mounted() { grep -q " $MNT " "$MOUNTS" 2>/dev/null; }
 # 1. Wait for KOReader to close.
 i=0
+# ps | grep on purpose: the Kindle's busybox build may not include pgrep.
+# shellcheck disable=SC2009
 while ps 2>/dev/null | grep -q "[r]eader.lua" && [ "$i" -lt "$KO_TRIES" ]; do sleep "$POLL"; i=$((i + 1)); done
 # 2. Wait for the computer to take the drive (replugging the cable is fine).
 i=0
