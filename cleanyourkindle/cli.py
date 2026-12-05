@@ -50,11 +50,40 @@ def cmd_doctor(a, st: State):
     t = connect(st, a.via)
     print(f"Transport : {t.name}")
     print(f"OTA block : {'yes' if t.exists(ops.OTA_BLOCKER) else 'NO (run `ckindle block-updates`)'}")
-    for rel, what in (("extensions/kual", "KUAL"), ("extensions/MRInstaller", "MRPI"),
+    kual = t.exists("documents/KUAL.jar") or t.exists("extensions/kual")
+    print(f"{'KUAL':<22}: {'ok' if kual else 'missing'}")
+    for rel, what in (("extensions/MRInstaller", "MRPI"),
                       ("koreader", "KOReader"), ("extensions/cleanyourkindle", "CleanYourKindle menu"),
                       ("cleanyourkindle/dashboard.png", "Dashboard image")):
         print(f"{what:<22}: {'ok' if t.exists(rel) else 'missing'}")
     print("Sources   : https://kindlemodding.org  ·  https://github.com/koreader/koreader")
+
+
+def cmd_status(a, st: State):
+    from . import checklist
+    try:
+        t = connect(st, a.via)
+    except RuntimeError:
+        t = None
+    checklist.show(t, st)
+
+
+def cmd_wallpapers(a, st: State):
+    from . import wallpapers
+    t = None if a.preview else connect(st, a.via)
+    wallpapers.add(t, a.sources, st.model, search=a.search, count=a.count)
+
+
+def cmd_sleep(a, st: State):
+    from . import wallpapers
+    wallpapers.set_sleep_screen(connect(st, a.via), a.mode)
+    print(f"Sleep screen set to {a.mode}. It applies the next time KOReader starts.")
+
+
+def cmd_freebooks(a, st: State):
+    from . import freebooks
+    t = None if a.dry_run else connect(st, a.via)
+    freebooks.add(t, a.query, a.count, a.language, dry_run=a.dry_run)
 
 
 def cmd_backup(a, st):
@@ -79,6 +108,10 @@ def cmd_jailbreak(a, st: State):
     if a.dry_run:
         for m in fwm.methods_for(st.firmware):
             print(f"- {m.name}: {m.note}\n  {m.guide}")
+        return
+    if a.guided:
+        from . import guided
+        guided.run(connect(st, "usb"), st, a.method, with_koreader=not a.no_koreader)
         return
     ops.jailbreak(connect(st, a.via), st, a.method)
 
@@ -145,7 +178,26 @@ def main(argv=None):
     s.add_argument("--port", type=int, default=2222, help="2222 = KOReader SSH, 22 = USBNetLite")
     s.set_defaults(fn=cmd_connect)
 
+    sub.add_parser("status", help="checklist: what is done, and what to do next").set_defaults(fn=cmd_status)
     sub.add_parser("doctor", help="check what is installed").set_defaults(fn=cmd_doctor)
+
+    s = sub.add_parser("wallpapers", help="anime/manga wallpapers for the sleep screen")
+    s.add_argument("sources", nargs="*", help="image files, folders or links")
+    s.add_argument("--search", help='find anime wallpapers on Wallhaven (SFW only), e.g. "one piece"')
+    s.add_argument("--count", type=int, default=10, help="how many to fetch with --search")
+    s.add_argument("--preview", action="store_true", help="only convert, into ~/.cleanyourkindle/wallpapers")
+    s.set_defaults(fn=cmd_wallpapers)
+
+    s = sub.add_parser("sleep", help="what the sleep screen shows")
+    s.add_argument("mode", choices=["wallpapers", "dashboard"])
+    s.set_defaults(fn=cmd_sleep)
+
+    s = sub.add_parser("free-books", help="free public-domain ebooks from Project Gutenberg")
+    s.add_argument("query", nargs="?", help="title or author; empty = most popular")
+    s.add_argument("--count", type=int, default=10)
+    s.add_argument("--language", default="en", help="two-letter code, e.g. en, hi, fr")
+    s.add_argument("--dry-run", action="store_true", help="only list what would be added")
+    s.set_defaults(fn=cmd_freebooks)
     sub.add_parser("backup", help="copy books + settings to ~/.cleanyourkindle/backup").set_defaults(fn=cmd_backup)
     sub.add_parser("block-updates", help="stop Amazon OTA updates (keeps the jailbreak)").set_defaults(fn=cmd_block)
     sub.add_parser("allow-updates", help="undo block-updates").set_defaults(fn=cmd_unblock)
@@ -153,6 +205,9 @@ def main(argv=None):
     s = sub.add_parser("jailbreak", help="stage the right jailbreak for your firmware")
     s.add_argument("--method", choices=["winterbreak", "languagebreak"])
     s.add_argument("--dry-run", action="store_true", help="only show the options")
+    s.add_argument("--guided", action="store_true",
+                   help="stage, eject, wait for the Kindle to come back, then run setup")
+    s.add_argument("--no-koreader", action="store_true", help="with --guided: skip KOReader in setup")
     s.set_defaults(fn=cmd_jailbreak)
 
     s = sub.add_parser("setup", help="after jailbreak: hotfix, KUAL, MRPI, KOReader, dashboard menu")
@@ -180,6 +235,8 @@ def main(argv=None):
     st = State.load()
     try:
         a.fn(a, st)
+    except KeyboardInterrupt:
+        sys.exit("\nstopped.")
     except RuntimeError as e:
         sys.exit(f"error: {e}")
     return 0

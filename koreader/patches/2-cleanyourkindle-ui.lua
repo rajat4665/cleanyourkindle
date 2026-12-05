@@ -46,6 +46,28 @@ for key, value in pairs(defaults) do
         changed = changed + 1
     end
 end
+
+-- `ckindle wallpapers` / `ckindle dashboard` (or the KUAL menu) write the wanted sleep screen to
+-- this file. Apply it once per change, so a later pick in KOReader's own menu still sticks.
+local WALLPAPERS = "/mnt/us/cleanyourkindle/wallpapers"
+local sf = io.open("/mnt/us/cleanyourkindle/sleep", "r")
+if sf then
+    local mode = (sf:read("*l") or ""):match("^%s*(%a+)")
+    sf:close()
+    if mode and mode ~= S:readSetting("cleanyourkindle_sleep_applied") then
+        if mode == "wallpapers" then
+            S:saveSetting("screensaver_type", "random_image")
+            S:saveSetting("screensaver_dir", WALLPAPERS)
+        elseif mode == "dashboard" then
+            S:saveSetting("screensaver_type", "image_file")
+            S:saveSetting("screensaver_image", DASHBOARD)
+        end
+        S:saveSetting("screensaver_show_message", false)
+        S:saveSetting("screensaver_stretch_images", false)
+        S:saveSetting("cleanyourkindle_sleep_applied", mode)
+        changed = changed + 1
+    end
+end
 if changed > 0 then
     logger.info("cleanyourkindle: applied", changed, "UI defaults")
 end

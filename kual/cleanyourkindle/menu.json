@@ -4,12 +4,51 @@
       "name": "CleanYourKindle",
       "priority": -10,
       "items": [
-        { "name": "Show dashboard", "priority": 1, "action": "bin/show.sh" },
-        { "name": "Open KOReader", "priority": 2, "action": "/mnt/us/koreader/koreader.sh", "params": "--kual" },
-        { "name": "Block Amazon updates", "priority": 3, "action": "bin/ota.sh", "params": "block" },
-        { "name": "Allow Amazon updates", "priority": 4, "action": "bin/ota.sh", "params": "allow" },
-        { "name": "Refresh library (rescan books)", "priority": 5, "action": "bin/rescan.sh" },
-        { "name": "Restart Kindle UI", "priority": 9, "action": "bin/restart-ui.sh" }
+        {
+          "name": "Show dashboard",
+          "priority": 1,
+          "action": "bin/show.sh"
+        },
+        {
+          "name": "Sleep screen: anime wallpapers",
+          "priority": 2,
+          "action": "bin/sleep.sh",
+          "params": "wallpapers"
+        },
+        {
+          "name": "Sleep screen: dashboard",
+          "priority": 2,
+          "action": "bin/sleep.sh",
+          "params": "dashboard"
+        },
+        {
+          "name": "Open KOReader",
+          "priority": 0,
+          "action": "/mnt/us/koreader/koreader.sh",
+          "params": "--kual"
+        },
+        {
+          "name": "Block Amazon updates",
+          "priority": 3,
+          "action": "bin/ota.sh",
+          "params": "block"
+        },
+        {
+          "name": "Allow Amazon updates",
+          "priority": 4,
+          "action": "bin/ota.sh",
+          "params": "allow"
+        },
+        {
+          "name": "Refresh library (rescan books)",
+          "priority": 5,
+          "action": "bin/rescan.sh"
+        },
+        {
+          "name": "Restart Kindle UI",
+          "priority": 9,
+          "action": "bin/restart-ui.sh"
+        }
       ]
     }
   ]

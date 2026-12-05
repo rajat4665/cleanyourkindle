@@ -55,5 +55,5 @@ def test_koreader_patch(lua):
         args = [checker, "-p", str(lua)] if "luac" in checker else [checker, "-bl", str(lua)]
         subprocess.run(args, check=True, capture_output=True)
     else:  # crude balance check when no Lua is installed
-        opens = src.count(" then") + src.count(" do\n") + src.count("function")
+        opens = src.count(" then") - src.count("elseif ") + src.count(" do\n") + src.count("function")
         assert opens == src.count("end") - src.count("endswith"), "unbalanced blocks"

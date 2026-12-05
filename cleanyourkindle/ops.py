@@ -46,8 +46,20 @@ def fetch_release(repo: str, pattern: str) -> Path:
     raise RuntimeError(f"no asset matching {pattern!r} in {repo} {rel.get('tag_name')}")
 
 
+def fetch_url(url: str, name: str) -> Path:
+    """Download a plain URL once into downloads/files/ (cached by name)."""
+    dst = downloads_dir() / "files" / name
+    if not dst.exists():
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        print(f"  downloading {name} from {url.split('/')[2]}")
+        req = urllib.request.Request(url, headers={"User-Agent": "cleanyourkindle"})
+        with urllib.request.urlopen(req, timeout=300) as r, open(dst, "wb") as f:
+            shutil.copyfileobj(r, f)
+    return dst
+
+
 def manual_file(glob: str, what: str, url: str) -> Path | None:
-    """Files only distributed on MobileRead (KUAL, MRPI): user drops them in downloads/manual."""
+    """A file the user downloaded by hand into downloads/manual (overrides our download)."""
     d = downloads_dir() / "manual"
     d.mkdir(parents=True, exist_ok=True)
     hits = sorted(d.glob(glob))
@@ -132,7 +144,7 @@ def unblock_ota(t: Transport, state: State) -> None:
 
 
 # ----------------------------------------------------------------- jailbreak
-def jailbreak(t: Transport, state: State, method_key: str | None = None) -> None:
+def jailbreak(t: Transport, state: State, method_key: str | None = None, show_steps: bool = True) -> None:
     methods = fwm.methods_for(state.firmware)
     if not methods:
         raise RuntimeError(f"No known jailbreak for {state.firmware}. Check https://kindlemodding.org")
@@ -167,6 +179,8 @@ def jailbreak(t: Transport, state: State, method_key: str | None = None) -> None
             "When it reports success, plug in again and run `ckindle setup`.",
         ],
     }[m.key]
+    if not show_steps:
+        return
     print("\nNow on the Kindle:")
     for i, s in enumerate(steps, 1):
         print(f"  {i}. {s}")
@@ -174,37 +188,35 @@ def jailbreak(t: Transport, state: State, method_key: str | None = None) -> None
 
 
 # ------------------------------------------------------------------- setup
+def used_winterbreak(state: State) -> bool:
+    return any("winterbreak" in h.lower() for h in state.history)
+
+
 def setup(t: Transport, state: State, with_koreader: bool = True) -> None:
     """Post-jailbreak: hotfix, KUAL/MRPI, KOReader, our extension + UI patch, OTA block."""
-    block_ota(t, state)
+    if used_winterbreak(state):
+        # WinterBreak installs the hotfix itself (kindlemodding.org). A leftover hotfix .bin
+        # from an earlier run would only confuse "Update Your Kindle", so take it away.
+        for name in t.listdir(""):
+            if re.match(r"(?i)^update_hotfix.*\.bin$", name):
+                t.remove(name)
+                print(f"  removed {name}: WinterBreak already installed the hotfix")
+        block_ota(t, state)
+    else:
+        # The hotfix guide: no update.bin.tmp.partial while "Update Your Kindle" installs it.
+        if t.exists(OTA_BLOCKER):
+            t.remove(OTA_BLOCKER)
+        hot = fetch_release("KindleModding/Hotfix", r"Update_hotfix.*\.bin$")
+        t.put(hot, hot.name)
+        print(f"  hotfix staged ({hot.name}). Keep Airplane mode ON, eject, then Settings > ⋮ > "
+              "Update Your Kindle, then open the 'Run Hotfix' booklet once.\n"
+              "  After that, plug in again and run `ckindle block-updates`.")
 
-    hot = fetch_release("KindleModding/Hotfix", r"Update_hotfix.*\.bin$")
-    t.put(hot, hot.name)
-    print(f"  hotfix staged ({hot.name}): Settings > ⋮ > Update Your Kindle, then run the "
-          "'Run Hotfix' booklet once. It keeps the jailbreak across reboots.")
+    install_kual_mrpi(t)
 
-    # KUAL and MRPI go in together (kindlemodding.org): MRPI's extensions/ + mrpackages/ to the
-    # root, the KUAL Booklet *_install.bin into mrpackages/, then `;log mrpi` in the Kindle search.
-    guide = "https://kindlemodding.org/jailbreaking/post-jailbreak/installing-kual-mrpi/"
-    mrpi = manual_file("*MRPI*", "MRPI (package installer)", guide)
-    kual = manual_file("*KUAL*", "KUAL Booklet (coplate build, for firmware 5.9+)", guide)
-    if mrpi:
-        stage_archive(t, mrpi)
-        print("  MRPI staged")
-    if kual:
-        t.mkdir("mrpackages")
-        if kual.suffix == ".bin":
-            t.put(kual, f"mrpackages/{kual.name}")
-        else:  # a zip/tar that contains the *_install.bin
-            with tempfile.TemporaryDirectory() as tmp:
-                _safe_extract(kual, Path(tmp))
-                for b in Path(tmp).rglob("*install*.bin"):
-                    t.put(b, f"mrpackages/{b.name}")
-        print("  KUAL staged in mrpackages/")
-    if mrpi and kual:
-        print("  On the Kindle: type  ;log mrpi  in the search bar and press Enter. KUAL appears in the library.")
-
-    if with_koreader:
+    if with_koreader and t.exists("koreader/koreader.sh") and t.exists("extensions/koreader"):
+        print("  KOReader already installed")
+    elif with_koreader:
         flav = fwm.koreader_flavour(state.firmware)
         kor = fetch_release("koreader/koreader", rf"koreader-{flav}-v[\d.]+\.zip$")
         stage_archive(t, kor)
@@ -213,6 +225,65 @@ def setup(t: Transport, state: State, with_koreader: bool = True) -> None:
     install_extras(t)
     state.jailbroken = True
     state.log(f"{dt.date.today()} setup done")
+
+
+KUAL_GUIDE = "https://kindlemodding.org/jailbreaking/Legacy/post-jailbreak/installing-kual-mrpi/"
+MRPI_URL = KUAL_GUIDE + "kual-mrinstaller-khf.zip"
+PEKI_URL = "https://github.com/KindleTweaks/PEKI/releases/latest/download/PEKI.zip"
+
+
+def _is_mrpi(p: Path) -> bool:
+    n = p.name.lower()
+    return "mrinstaller" in n or "mrpi" in n
+
+
+def _manual(*globs: str, mrpi: bool) -> Path | None:
+    d = downloads_dir() / "manual"
+    for g in globs:
+        hits = sorted(x for x in d.glob(g) if x.is_file() and _is_mrpi(x) == mrpi) if d.is_dir() else []
+        if hits:
+            return hits[-1]
+    return None
+
+
+def install_kual_mrpi(t: Transport) -> None:
+    """As kindlemodding.org describes for K5+: MRPI's extensions/ + mrpackages/ to the root, and
+    KUAL (PEKI: KUAL.sh + KUAL.jar) into documents/. Both are public downloads; a file dropped in
+    downloads/manual/ wins. An older KUAL Booklet *_install.bin still goes to mrpackages/."""
+    mrpi = _manual("*", mrpi=True) or fetch_url(MRPI_URL, "kual-mrinstaller-khf.zip")
+    with tempfile.TemporaryDirectory() as tmp:
+        _safe_extract(mrpi, Path(tmp))
+        found = {p.name: p for p in Path(tmp).rglob("*") if p.is_dir() and p.name in ("extensions", "mrpackages")}
+        if "extensions" not in found:
+            raise RuntimeError(f"{mrpi.name} has no extensions/ folder: is it really MRPI?")
+        for name, p in found.items():
+            t.put(p, name)
+    print(f"  MRPI installed ({mrpi.name})")
+
+    if t.exists("documents/KUAL.sh") and t.exists("extensions/KUAL.cfg"):
+        print("  KUAL already installed (it has run on the Kindle)")
+        return
+    kual = _manual("PEKI*", "*[Kk][Uu][Aa][Ll]*", mrpi=False) or fetch_url(PEKI_URL, "PEKI.zip")
+    if kual.suffix == ".bin":
+        t.mkdir("mrpackages")
+        t.put(kual, f"mrpackages/{kual.name}")
+        print("  KUAL Booklet staged in mrpackages/: type  ;log mrpi  in the Kindle search bar.")
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        _safe_extract(kual, Path(tmp))
+        files = {p.name: p for p in Path(tmp).rglob("*") if p.name in ("KUAL.sh", "KUAL.jar")}
+        bins = list(Path(tmp).rglob("*install*.bin"))
+        if len(files) == 2:
+            for name, p in files.items():
+                t.put(p, f"documents/{name}")
+            print(f"  KUAL installed ({kual.name}): eject, then open 'KUAL' from your library.")
+        elif bins:
+            t.mkdir("mrpackages")
+            for b in bins:
+                t.put(b, f"mrpackages/{b.name}")
+            print("  KUAL Booklet staged in mrpackages/: type  ;log mrpi  in the Kindle search bar.")
+        else:
+            raise RuntimeError(f"{kual.name} has neither KUAL.sh/KUAL.jar nor an *_install.bin. See {KUAL_GUIDE}")
 
 
 def install_extras(t: Transport) -> None:

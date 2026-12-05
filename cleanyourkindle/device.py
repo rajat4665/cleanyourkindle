@@ -100,9 +100,18 @@ class USB(Transport):
         dst = self._p(rel)
         dst.parent.mkdir(parents=True, exist_ok=True)
         if Path(local).is_dir():
-            shutil.copytree(local, dst, dirs_exist_ok=True)
+            shutil.copytree(local, dst, dirs_exist_ok=True, copy_function=shutil.copy)
+            twins = dst.rglob("._*")
         else:
-            shutil.copy2(local, dst)
+            shutil.copy(local, dst)
+            twins = [dst.parent / f"._{dst.name}"]
+        # macOS stamps written files with xattrs (com.apple.provenance) and FAT keeps them as
+        # `._name` AppleDouble files, which show up as junk on the Kindle. Remove them.
+        for tw in twins:
+            try:
+                tw.unlink()
+            except OSError:
+                pass
 
     def get(self, rel, local):
         src = self._p(rel)

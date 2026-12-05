@@ -222,4 +222,64 @@ def test_setup_places_kual_in_mrpackages(kindle, isolated_home, monkeypatch, tmp
     assert (r / "extensions/MRInstaller/config.xml").exists()
     assert (r / "mrpackages/Update_KUALBooklet_v2.0_install.bin").exists()
     assert (r / "Update_hotfix_universal.bin").exists()
+    # the hotfix guide: no OTA blocker while "Update Your Kindle" installs it
+    assert not (r / ops.OTA_BLOCKER).exists()
+
+
+def test_setup_after_winterbreak_skips_hotfix_and_blocks(kindle, isolated_home, monkeypatch):
+    _peki_and_mrpi(isolated_home / "downloads" / "manual")
+    (kindle.root / "Update_hotfix_universal.bin").write_bytes(b"old")
+    monkeypatch.setattr(ops, "fetch_release", lambda *a: pytest.fail("no download needed"))
+    st = State(firmware="5.16.2.1.1", history=["jailbroken with winterbreak (guided)"])
+    ops.setup(kindle, st, with_koreader=False)
+    r = kindle.root
+    assert not (r / "Update_hotfix_universal.bin").exists()
     assert (r / ops.OTA_BLOCKER).is_dir()
+    assert (r / "documents/KUAL.jar").exists()
+    assert (r / "extensions/cleanyourkindle/bin/sleep.sh").exists()
+
+
+def _peki_and_mrpi(man):
+    man.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(man / "kual-mrinstaller-khf.zip", "w") as z:
+        z.writestr("ChangeLog.txt", "x")
+        z.writestr("VERSION", "1")
+        z.writestr("extensions/MRInstaller/config.xml", "<x/>")
+        z.writestr("mrpackages/", "")
+    with zipfile.ZipFile(man / "PEKI.zip", "w") as z:
+        z.writestr("KUAL.jar", "j")
+        z.writestr("KUAL.sh", "s")
+
+
+def test_kual_mrpi_peki_layout(kindle, isolated_home):
+    _peki_and_mrpi(isolated_home / "downloads" / "manual")
+    ops.install_kual_mrpi(kindle)
+    r = kindle.root
+    assert (r / "extensions/MRInstaller/config.xml").exists()
+    assert (r / "mrpackages").is_dir()
+    assert (r / "documents/KUAL.jar").exists() and (r / "documents/KUAL.sh").exists()
+    assert not (r / "ChangeLog.txt").exists() and not (r / "VERSION").exists()
+
+
+def test_mrinstaller_is_never_taken_for_kual(kindle, isolated_home, monkeypatch, tmp_path):
+    man = isolated_home / "downloads" / "manual"
+    _peki_and_mrpi(man)
+    (man / "PEKI.zip").unlink()
+    peki = tmp_path / "PEKI.zip"
+    with zipfile.ZipFile(peki, "w") as z:
+        z.writestr("KUAL.jar", "j")
+        z.writestr("KUAL.sh", "s")
+    urls = []
+    monkeypatch.setattr(ops, "fetch_url", lambda url, name: urls.append(url) or peki)
+    ops.install_kual_mrpi(kindle)
+    assert urls == [ops.PEKI_URL]
+    assert (kindle.root / "documents/KUAL.jar").exists()
+
+
+def test_kual_mrpi_downloaded_when_not_in_manual(kindle, isolated_home, monkeypatch, tmp_path):
+    src = tmp_path / "src"
+    _peki_and_mrpi(src)
+    got = []
+    monkeypatch.setattr(ops, "fetch_url", lambda url, name: got.append(name) or src / name)
+    ops.install_kual_mrpi(kindle)
+    assert got == ["kual-mrinstaller-khf.zip", "PEKI.zip"]

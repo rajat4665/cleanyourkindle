@@ -10,34 +10,44 @@ whenever a step needs them. Ask before anything that erases data.
 - **Back up before LanguageBreak**: it erases the device. `ckindle jailbreak` does this itself.
 - Exploit ceilings change. Before jailbreaking, open https://kindlemodding.org/jailbreaking/ and
   confirm the method `ckindle detect` picked still supports the user's firmware.
-- KUAL and MRPI are only published on MobileRead. Don't scrape them: ask the user to download them
-  into `~/.cleanyourkindle/downloads/manual/` (the tool prints the link).
+- `setup` downloads KUAL (PEKI, github.com/KindleTweaks/PEKI) and MRPI (kindlemodding.org) itself.
+  A file the user puts in `~/.cleanyourkindle/downloads/manual/` overrides the download.
 
 ## Flow
-1. `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`
+1. `./ckindle status` (the launcher creates `.venv` and installs requirements on first run)
 2. `./ckindle detect --model pw4 --firmware 5.16.2.1.1` (user reads both from
    Settings > Device Options > Device Info). Models: pw3 pw4 pw5 pw6 basic oasis scribe.
 3. Plug in over USB. PW4 and older mount at `/Volumes/Kindle`. PW5+ are MTP-only on macOS:
    use OpenMTP to copy the staged files, or `--via ssh` once jailbroken.
 4. `./ckindle block-updates` then `./ckindle jailbreak` (WinterBreak if supported, else LanguageBreak).
+   Prefer `./ckindle jailbreak --guided`: it ejects, waits for the user's tap and replug, then runs `setup`;
+   it asks the user a y/N question, so have them run it in their own terminal.
    Walk the user through the on-device steps it prints. WinterBreak needs Wi-Fi and a registered Kindle;
    turn Airplane mode off only for that step.
-5. `./ckindle setup` stages the hotfix, KUAL, MRPI and the right KOReader build
-   (`kindlepw2` below 5.16.3, `kindlehf` from 5.16.3 on). The user installs the hotfix via
-   Settings > Update Your Kindle and runs the "Run Hotfix" booklet once.
+5. `./ckindle setup` installs KUAL (PEKI: `documents/KUAL.sh` + `KUAL.jar`), MRPI and the right KOReader
+   build (`kindlepw2` below 5.16.3, `kindlehf` from 5.16.3 on). After WinterBreak the hotfix is already
+   installed, so setup skips it and blocks OTA. After LanguageBreak it stages the hotfix *without* the OTA
+   blocker (the hotfix guide requires that); the user runs Settings > Update Your Kindle and the
+   "Run Hotfix" booklet, then `block-updates`. KUAL then appears in the library; KOReader is in KUAL.
 6. Wi-Fi: in KOReader, Tools > More tools > SSH server > "Login without password" + Start.
    Then `./ckindle connect <kindle-ip>` (port 2222). From then on everything works without the cable.
 7. Books: `./ckindle add ~/Downloads/book.epub ~/Manga/OnePiece/` — manga is optimised with KCC
    (`pip install kindlecomicconverter`). `--ltr` for western comics, `--stock` for the Amazon reader.
 8. Dashboard: edit `dashboard/dashboard.toml`, check `./ckindle dashboard --preview`
    (`dashboard/preview.png`, open it and look), then `./ckindle dashboard` to send it.
-9. `./ckindle doctor` to verify. `./ckindle restore` undoes this tool's changes.
+9. Wallpapers: `./ckindle wallpapers --search "<series>"` or local images/folders; `./ckindle sleep dashboard`
+   switches back. Free books: `./ckindle free-books ["query"]`.
+10. `./ckindle status` at any point: the checklist and the next step. `./ckindle doctor` for raw checks. `./ckindle restore` undoes this tool's changes.
 
 ## Layout
 - `cleanyourkindle/firmware.py` – version parsing, which jailbreak, which KOReader build, screen sizes
 - `cleanyourkindle/device.py` – USB / SSH transports, saved state (`~/.cleanyourkindle/state.json`)
 - `cleanyourkindle/ops.py` – backup, OTA block, jailbreak staging, setup, restore
+- `cleanyourkindle/guided.py` – `jailbreak --guided`: stage, eject, wait for replug, cleanup, setup
 - `cleanyourkindle/books.py` – book/manga import, DRM check, KCC/Calibre conversion
+- `cleanyourkindle/wallpapers.py` – e-ink wallpaper conversion, Wallhaven search, `sleep` mode file
+- `cleanyourkindle/freebooks.py` – Project Gutenberg (Gutendex) download into `documents/Free Books`
+- `cleanyourkindle/checklist.py` – `ckindle status`
 - `cleanyourkindle/dashboard.py` – widget renderer; add a widget by writing `w_<name>` and adding it to `WIDGETS`
 - `kual/cleanyourkindle/` – on-device KUAL menu (shell, busybox only)
 - `koreader/patches/2-cleanyourkindle-ui.lua` – KOReader home-screen defaults
