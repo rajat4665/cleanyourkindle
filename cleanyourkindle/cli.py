@@ -182,6 +182,21 @@ def cmd_slides(a, st: State):
         subprocess.run(["open", str(sheet)], check=False)
 
 
+def cmd_benchmark(a, st: State):
+    from . import benchmark as bm
+    if a.compare is not None:
+        paths = a.compare or [str(p) for p in bm.latest(2)]
+        if len(paths) != 2:
+            sys.exit("need two benchmarks: run `ckindle benchmark` before and after a change")
+        print(bm.format_compare(bm.load(paths[0]), bm.load(paths[1])))
+        return
+    t = connect(st, "ssh")
+    print(f"Sampling the Kindle for {a.seconds} s. Leave it alone (don't touch the screen)…")
+    r, path = bm.run(t, a.seconds, a.label or "")
+    print(bm.format_report(r))
+    print(f"\nSaved {path}")
+
+
 def cmd_restore(a, st):
     from . import ops
     ops.restore(connect(st, a.via), st)
@@ -266,6 +281,13 @@ def main(argv=None):
     s.add_argument("--out", help="folder for the PNGs (default ~/.cleanyourkindle/slides)")
     s.add_argument("--open", action="store_true", help="open the preview sheet when done")
     s.set_defaults(fn=cmd_slides)
+
+    s = sub.add_parser("benchmark", help="measure CPU, memory, services and battery draw (read-only, Wi-Fi)")
+    s.add_argument("--seconds", type=int, default=30, help="idle sampling time (default 30)")
+    s.add_argument("--label", help="name this run, e.g. before / after-framework-stop")
+    s.add_argument("--compare", nargs="*", metavar="RUN",
+                   help="compare two saved runs (files or labels; default: the last two)")
+    s.set_defaults(fn=cmd_benchmark)
 
     sub.add_parser("restore", help="remove what this tool added and re-allow updates").set_defaults(fn=cmd_restore)
 
