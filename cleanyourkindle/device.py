@@ -16,8 +16,12 @@ import subprocess
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-STATE_DIR = Path(os.environ.get("CKINDLE_HOME", Path.home() / ".cleanyourkindle"))
-STATE_FILE = STATE_DIR / "state.json"
+
+
+def home() -> Path:
+    """State, downloads and backups live here. Read per call so tests can override CKINDLE_HOME."""
+    return Path(os.environ.get("CKINDLE_HOME") or Path.home() / ".cleanyourkindle")
+
 USB_MOUNTS = [Path("/Volumes/Kindle"), Path("/media") / os.environ.get("USER", "") / "Kindle"]
 DEVICE_ROOT = "/mnt/us"  # the USB-visible partition, as seen from the Kindle's shell
 
@@ -34,14 +38,15 @@ class State:
 
     @classmethod
     def load(cls) -> "State":
-        if STATE_FILE.exists():
-            data = json.loads(STATE_FILE.read_text())
+        f = home() / "state.json"
+        if f.exists():
+            data = json.loads(f.read_text())
             return cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__})
         return cls()
 
     def save(self) -> None:
-        STATE_DIR.mkdir(parents=True, exist_ok=True)
-        STATE_FILE.write_text(json.dumps(asdict(self), indent=2))
+        home().mkdir(parents=True, exist_ok=True)
+        (home() / "state.json").write_text(json.dumps(asdict(self), indent=2))
 
     def log(self, line: str) -> None:
         self.history.append(line)

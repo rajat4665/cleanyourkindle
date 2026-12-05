@@ -217,6 +217,8 @@ def reading_stats(db: Path | None) -> dict:
         days = {r[0] for r in con.execute(
             "SELECT DISTINCT date(start_time,'unixepoch','localtime') FROM page_stat_data")}
         d0 = dt.date.today()
+        if d0.isoformat() not in days:  # not read yet today: the streak still counts to yesterday
+            d0 -= dt.timedelta(days=1)
         while d0.isoformat() in days:
             out["streak"] += 1
             d0 -= dt.timedelta(days=1)
@@ -326,8 +328,13 @@ WIDGETS = {"header": w_header, "calendar": w_calendar, "weather": w_weather, "re
 # ----------------------------------------------------------------- render
 def load_config(path: Path | None) -> dict:
     p = Path(path) if path else DEFAULT_CONFIG
-    with open(p, "rb") as f:
-        return tomllib.load(f)
+    try:
+        with open(p, "rb") as f:
+            return tomllib.load(f)
+    except FileNotFoundError:
+        raise RuntimeError(f"dashboard layout not found: {p}") from None
+    except tomllib.TOMLDecodeError as e:
+        raise RuntimeError(f"{p.name} is not valid TOML: {e}") from None
 
 
 def render(cfg: dict, model: str = "pw4", *, now: dt.datetime | None = None,

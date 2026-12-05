@@ -26,9 +26,20 @@ IMG_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 STOCK_OK = {".mobi", ".azw3", ".azw", ".pdf", ".txt", ".kfx"}
 
 
+def _hidden(p: Path) -> bool:
+    return p.name.startswith((".", "__MACOSX")) or p.name.endswith(".sdr")
+
+
+def _is_volume(d: Path) -> bool:
+    """A folder of page images with no books or archives anywhere inside = one comic volume."""
+    if not any(f.is_file() and f.suffix.lower() in IMG_EXT for f in d.iterdir()):
+        return False
+    return not any(f.is_file() and f.suffix.lower() in BOOK_EXT | COMIC_EXT for f in d.rglob("*"))
+
+
 def kind(p: Path) -> str:
     if p.is_dir():
-        return "comic" if any(f.suffix.lower() in IMG_EXT for f in p.rglob("*")) else "skip"
+        return "comic" if _is_volume(p) else "skip"
     s = p.suffix.lower()
     if s in BOOK_EXT:
         return "book"
@@ -88,20 +99,35 @@ def calibre_convert(src: Path, out_dir: Path, ext: str = ".azw3") -> Path:
     return dst
 
 
+def collect(p: Path) -> list[Path]:
+    """Expand a path into items to add: book files, comic archives, or image-folder volumes.
+
+    A folder of images is one volume. Any other folder is walked, so a Calibre library
+    (Author/Title/book.epub + cover.jpg) yields the books, and a manga series folder
+    yields one item per chapter folder or archive. Loose images next to books are ignored.
+    """
+    if not p.is_dir():
+        return [p]  # unsupported files are reported (not silently dropped) by add()
+    if _is_volume(p):
+        return [p]
+    out: list[Path] = []
+    for c in sorted(p.iterdir()):
+        if _hidden(c):
+            continue
+        if c.is_dir():
+            out += collect(c)
+        elif kind(c) != "skip":
+            out.append(c)
+    return out
+
+
 def add(t: Transport, paths: list[Path], model: str, *, manga: bool = True, stock: bool = False,
         collection: str | None = None, dry_run: bool = False) -> list[str]:
     """Copy books / converted comics to the Kindle. Returns device paths written."""
     profile = fwm.MODELS.get(model, fwm.MODELS["pw4"])[2]
     files: list[Path] = []
     for p in paths:
-        p = p.expanduser()
-        if p.is_dir() and kind(p) == "skip":
-            files += [f for f in sorted(p.rglob("*")) if f.is_file() and kind(f) != "skip"]
-        elif p.is_dir() and not any(f.suffix.lower() in IMG_EXT for f in p.iterdir() if f.is_file()):
-            # Folder of chapter folders/archives (a series): convert each child.
-            files += [c for c in sorted(p.iterdir()) if kind(c) != "skip"]
-        else:
-            files.append(p)
+        files += collect(p.expanduser())
 
     written = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -151,6 +177,8 @@ def library(t: Transport) -> dict[str, int]:
     top = t.listdir("documents")
     tally(top, "")
     for sub in top:
-        if not Path(sub).suffix and not sub.endswith(".sdr"):
+        # Anything without a book/comic extension is a folder ("Vol. 1" has a fake suffix).
+        if Path(sub).suffix.lower() not in BOOK_EXT | COMIC_EXT and not sub.endswith(".sdr") \
+                and not sub.startswith("."):
             tally(t.listdir(f"documents/{sub}"), sub)
     return counts

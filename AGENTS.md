@@ -41,4 +41,4 @@ whenever a step needs them. Ask before anything that erases data.
 - `cleanyourkindle/dashboard.py` – widget renderer; add a widget by writing `w_<name>` and adding it to `WIDGETS`
 - `kual/cleanyourkindle/` – on-device KUAL menu (shell, busybox only)
 - `koreader/patches/2-cleanyourkindle-ui.lua` – KOReader home-screen defaults
-- Tests: `.venv/bin/python -m pytest -q tests`
+- Tests: `.venv/bin/pip install -r requirements-dev.txt && .venv/bin/python -m pytest -q tests` (CI runs them on macOS + Linux; tests set `CKINDLE_HOME` so they never touch `~/.cleanyourkindle`)

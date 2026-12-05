@@ -12,16 +12,21 @@ import zipfile
 from pathlib import Path
 
 from . import firmware as fwm
-from .device import STATE_DIR, SSH, USB, State, Transport
+from . import device
+from .device import SSH, USB, State, Transport
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DOWNLOADS = STATE_DIR / "downloads"
 OTA_BLOCKER = "update.bin.tmp.partial"  # a *folder* with this name stops OTA downloads
 
 
 # ----------------------------------------------------------------- downloads
+def downloads_dir() -> Path:
+    return device.home() / "downloads"
+
+
 def fetch_release(repo: str, pattern: str) -> Path:
     """Download the newest GitHub release asset matching `pattern` (cached)."""
+    DOWNLOADS = downloads_dir()
     DOWNLOADS.mkdir(parents=True, exist_ok=True)
     api = f"https://api.github.com/repos/{repo}/releases/latest"
     req = urllib.request.Request(api, headers={"User-Agent": "cleanyourkindle",
@@ -43,7 +48,7 @@ def fetch_release(repo: str, pattern: str) -> Path:
 
 def manual_file(glob: str, what: str, url: str) -> Path | None:
     """Files only distributed on MobileRead (KUAL, MRPI): user drops them in downloads/manual."""
-    d = DOWNLOADS / "manual"
+    d = downloads_dir() / "manual"
     d.mkdir(parents=True, exist_ok=True)
     hits = sorted(d.glob(glob))
     if hits:
@@ -87,7 +92,7 @@ def stage_archive(t: Transport, archive: Path, subdir: str = "") -> list[str]:
 
 # ------------------------------------------------------------------- backup
 def backup(t: Transport) -> Path:
-    dst = STATE_DIR / "backup" / dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    dst = device.home() / "backup" / dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     dst.mkdir(parents=True)
     if isinstance(t, USB):
         for name in t.listdir(""):
@@ -131,7 +136,13 @@ def jailbreak(t: Transport, state: State, method_key: str | None = None) -> None
     methods = fwm.methods_for(state.firmware)
     if not methods:
         raise RuntimeError(f"No known jailbreak for {state.firmware}. Check https://kindlemodding.org")
-    m = next((x for x in methods if x.key == method_key), methods[0]) if method_key else methods[0]
+    if method_key:
+        m = next((x for x in methods if x.key == method_key), None)
+        if m is None:
+            raise RuntimeError(f"{method_key} does not support firmware {state.firmware}. "
+                               f"Options: {', '.join(x.key for x in methods)}")
+    else:
+        m = methods[0]
     print(f"Firmware {state.firmware}: using {m.name}. {m.note}")
     if m.repo is None:
         print(f"  Follow the guide by hand: {m.guide}")
