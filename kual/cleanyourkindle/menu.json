@@ -10,6 +10,12 @@
           "action": "bin/show.sh"
         },
         {
+          "name": "Sleep screen: slides (next one each sleep)",
+          "priority": 2,
+          "action": "bin/sleep.sh",
+          "params": "slides"
+        },
+        {
           "name": "Sleep screen: anime wallpapers",
           "priority": 2,
           "action": "bin/sleep.sh",

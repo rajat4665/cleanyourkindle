@@ -17,6 +17,7 @@ local _ = require("gettext")
 
 local BASE = "/mnt/us/cleanyourkindle"
 local WALLPAPERS = BASE .. "/wallpapers"
+local SLIDES = BASE .. "/slides"
 local DASHBOARD = BASE .. "/dashboard.png"
 local SLEEP_FILE = BASE .. "/sleep"
 local OTA_BLOCKER = "/mnt/us/update.bin.tmp.partial"
@@ -51,10 +52,13 @@ local function say(text)
 end
 
 local function sleepMode()
-    local t = G_reader_settings:readSetting("screensaver_type")
-    if t == "random_image" and G_reader_settings:readSetting("screensaver_dir") == WALLPAPERS then
+    local S = G_reader_settings
+    local t = S:readSetting("screensaver_type")
+    if t == "random_image" and S:readSetting("screensaver_dir") == SLIDES then
+        return "slides"
+    elseif t == "random_image" and S:readSetting("screensaver_dir") == WALLPAPERS then
         return "wallpapers"
-    elseif t == "image_file" and G_reader_settings:readSetting("screensaver_image") == DASHBOARD then
+    elseif t == "document_cover" and S:readSetting("screensaver_document_cover") == DASHBOARD then
         return "dashboard"
     elseif t == "cover" then
         return "cover"
@@ -63,12 +67,19 @@ local function sleepMode()
 end
 
 local function setSleep(mode)
-    if mode == "wallpapers" then
+    if mode == "slides" then
+        -- KOReader's own "cycle images in order": the next slide on every sleep.
+        G_reader_settings:saveSetting("screensaver_type", "random_image")
+        G_reader_settings:saveSetting("screensaver_dir", SLIDES)
+        G_reader_settings:makeTrue("screensaver_cycle_images_alphabetically")
+    elseif mode == "wallpapers" then
         G_reader_settings:saveSetting("screensaver_type", "random_image")
         G_reader_settings:saveSetting("screensaver_dir", WALLPAPERS)
+        G_reader_settings:makeFalse("screensaver_cycle_images_alphabetically")
     elseif mode == "dashboard" then
-        G_reader_settings:saveSetting("screensaver_type", "image_file")
-        G_reader_settings:saveSetting("screensaver_image", DASHBOARD)
+        -- A single image is shown through "document_cover" pointed at the image file.
+        G_reader_settings:saveSetting("screensaver_type", "document_cover")
+        G_reader_settings:saveSetting("screensaver_document_cover", DASHBOARD)
     else
         G_reader_settings:saveSetting("screensaver_type", "cover")
     end
@@ -80,6 +91,50 @@ local function setSleep(mode)
     if f then
         f:write(mode, "\n")
         f:close()
+    end
+end
+
+-- Image files in a folder, sorted the way KOReader's cycling sorts them (names are 01-, 02-, …).
+local function listImages(dir, png_only)
+    local out = {}
+    if lfs.attributes(dir, "mode") ~= "directory" then return out end
+    for f in lfs.dir(dir) do
+        local lower = f:lower()
+        if not f:match("^%.") and (lower:match("%.png$") or (not png_only and lower:match("%.jpe?g$"))) then
+            table.insert(out, f)
+        end
+    end
+    table.sort(out)
+    return out
+end
+
+local function copyFile(src, dst)
+    local i = io.open(src, "rb")
+    if not i then return false end
+    local data = i:read("*a")
+    i:close()
+    local tmp = dst .. ".part"
+    local o = io.open(tmp, "wb")
+    if not o then return false end
+    o:write(data)
+    o:close()
+    return os.rename(tmp, dst)
+end
+
+-- A "NN-wallpaper.png" slide is a slot. When the slide KOReader will show at the next sleep is a
+-- slot, copy the next anime wallpaper into it: one small file copy, only when needed.
+local function fillNextWallpaperSlot()
+    if sleepMode() ~= "slides" then return end
+    local slides = listImages(SLIDES)
+    if #slides == 0 then return end
+    local next_i = (G_reader_settings:readSetting("screensaver_cycle_index", 0) % #slides) + 1
+    local slot = slides[next_i]
+    if not slot:match("%-wallpaper%.png$") then return end
+    local walls = listImages(WALLPAPERS, true)
+    if #walls == 0 then return end
+    local w = (G_reader_settings:readSetting("cleanyourkindle_wp_index", 0) % #walls) + 1
+    if copyFile(WALLPAPERS .. "/" .. walls[w], SLIDES .. "/" .. slot) then
+        G_reader_settings:saveSetting("cleanyourkindle_wp_index", w)
     end
 end
 
@@ -119,6 +174,11 @@ function CleanYourKindle:init()
     hookUsb()
 end
 
+-- Fired by KOReader after every wake-up. Prepare the slide for the next sleep now, while awake.
+function CleanYourKindle:onResume()
+    pcall(fillNextWallpaperSlot)
+end
+
 function CleanYourKindle:showDashboard()
     if not exists(DASHBOARD) then
         say(_("No dashboard yet. On your computer run:\n./ckindle dashboard"))
@@ -145,6 +205,8 @@ function CleanYourKindle:sleepItem(mode, label, needs)
         text_func = function()
             if mode == "wallpapers" then
                 return label .. " (" .. countImages(WALLPAPERS) .. ")"
+            elseif mode == "slides" then
+                return label .. " (" .. countImages(SLIDES) .. ")"
             end
             return label
         end,
@@ -165,6 +227,13 @@ function CleanYourKindle:addToMainMenu(menu_items)
             {
                 text = _("Sleep screen"),
                 sub_item_table = {
+                    self:sleepItem("slides", _("Slides (next one each sleep)"), function()
+                        if #listImages(SLIDES) == 0 then
+                            say(_("No slides yet. On your computer run:\n./ckindle slides"))
+                            return false
+                        end
+                        return true
+                    end),
                     self:sleepItem("wallpapers", _("Anime wallpapers"), function()
                         if countImages(WALLPAPERS) == 0 then
                             say(_("No wallpapers yet. On your computer run:\n./ckindle wallpapers --search \"one piece\""))

@@ -39,6 +39,11 @@ jailbreaks and debugging.
    (`pip install kindlecomicconverter`). `--ltr` for western comics, `--stock` for the Amazon reader.
 8. Dashboard: edit `dashboard/dashboard.toml`, check `./ckindle dashboard --preview`
    (`dashboard/preview.png`, open it and look), then `./ckindle dashboard` to send it.
+8b. Slides (the main lock screen): edit `~/Kindle/slides.toml`, `./ckindle slides --preview --open`,
+   then `./ckindle slides`. The Kindle cycles them with KOReader's own "cycle images in order"
+   screensaver; `NN-wallpaper.png` slots are refilled by the KOReader plugin on wake (`onResume`).
+   Single images on the sleep screen use `screensaver_type = "document_cover"` pointed at the PNG:
+   KOReader has no "image_file" mode.
 9. Wallpapers: `./ckindle wallpapers --search "<series>"` or local images/folders; `./ckindle sleep dashboard`
    switches back. Free books: `./ckindle free-books ["query"]`.
 10. Everyday use is one app: KOReader > Tools > CleanYourKindle (`koreader/plugins/cleanyourkindle.koplugin`).
@@ -59,6 +64,8 @@ jailbreaks and debugging.
 - `cleanyourkindle/checklist.py` – `ckindle status`
 - `koreader/plugins/cleanyourkindle.koplugin/` – the CleanYourKindle menu inside KOReader
 - `cleanyourkindle/dashboard.py` – widget renderer; add a widget by writing `w_<name>` and adding it to `WIDGETS`
+- `cleanyourkindle/slides.py` – slides.toml presets -> PNGs -> /mnt/us/cleanyourkindle/slides
+- `cleanyourkindle/feeds.py` – ICS calendar events (recurring expanded) and RSS/Atom headlines
 - `kual/cleanyourkindle/` – on-device KUAL menu (shell, busybox only)
 - `koreader/patches/2-cleanyourkindle-ui.lua` – KOReader home-screen defaults
 - Tests: `.venv/bin/pip install -r requirements-dev.txt && .venv/bin/python -m pytest -q tests` (CI runs them on macOS + Linux; tests set `CKINDLE_HOME` so they never touch `~/.cleanyourkindle`)

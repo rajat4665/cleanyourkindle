@@ -1,3 +1,5 @@
 Pillow>=10
+# calendar events (Google/Apple/Outlook ICS links) on the lock-screen slides:
+recurring-ical-events>=3
 # optional, for manga/comics:
 kindlecomicconverter>=7

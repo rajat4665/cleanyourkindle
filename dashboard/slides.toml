@@ -1,0 +1,53 @@
+# CleanYourKindle lock-screen slides.
+# The Kindle shows the NEXT slide each time it goes to sleep, in this order.
+#
+#   ./ckindle slides --preview    draw them on the computer (opens a preview sheet)
+#   ./ckindle slides              draw them and send them to the Kindle
+#
+# Slide types:
+#   today      greeting + next 2 days of events + to-do
+#   agenda     this week's events
+#   month      month calendar + upcoming events
+#   todo       big to-do list
+#   collage    1-6 of your photos, a new pick every day
+#   wallpaper  an anime wallpaper; the Kindle swaps in the next one each time it wakes
+#   reading    what you're reading, progress, streak, a quote
+#   news       headlines from RSS feeds
+#   custom     your own rows of widgets (same format as dashboard.toml)
+# Add  enabled = false  to a slide to skip it without deleting it.
+
+[shared]               # used by every slide that needs it
+name = ""              # for the greeting, e.g. "Rajat"
+# Calendars: Google > Settings > your calendar > "Secret address in iCal format".
+# Apple: share the calendar publicly and paste the webcal:// link. Several are fine.
+ics = []
+# To-do: inline list, or a text file (one task per line, "x " in front = done).
+todo = ["Finish chapter 12", "x Charge the Kindle", "Add new manga volumes"]
+# todo_file = "~/Kindle/todo.txt"
+photos = ["~/Kindle/Photos"]       # folders or files for the collage slide
+feeds = []                          # RSS/Atom links for the news slide
+first_weekday = 0                   # 0 = Monday, 6 = Sunday
+
+[[slide]]
+type = "today"
+
+[[slide]]
+type = "wallpaper"
+
+[[slide]]
+type = "month"
+
+[[slide]]
+type = "collage"
+count = 4                    # 1-6 photos
+caption = "%A %-d %B"        # date on the photo; "" for none
+
+[[slide]]
+type = "wallpaper"
+
+[[slide]]
+type = "reading"
+
+[[slide]]
+type = "news"
+enabled = false              # add feeds above, then remove this line

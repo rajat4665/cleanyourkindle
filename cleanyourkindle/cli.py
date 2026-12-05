@@ -170,6 +170,18 @@ def cmd_dashboard(a, st: State):
                 pass
 
 
+def cmd_slides(a, st: State):
+    from . import slides
+    t = None if a.preview else connect(st, a.via)
+    files = slides.run(t, st.model, config=a.config, out_dir=Path(a.out) if a.out else None)
+    sheet = files[0].parent / "preview-sheet.png"
+    slides.preview_sheet(files).save(sheet)
+    print(f"  preview: {sheet}")
+    if a.open and sys.platform == "darwin":
+        import subprocess
+        subprocess.run(["open", str(sheet)], check=False)
+
+
 def cmd_restore(a, st):
     from . import ops
     ops.restore(connect(st, a.via), st)
@@ -204,7 +216,7 @@ def main(argv=None):
     s.set_defaults(fn=cmd_wallpapers)
 
     s = sub.add_parser("sleep", help="what the sleep screen shows")
-    s.add_argument("mode", choices=["wallpapers", "dashboard"])
+    s.add_argument("mode", choices=["slides", "wallpapers", "dashboard"])
     s.set_defaults(fn=cmd_sleep)
 
     s = sub.add_parser("boot", help="what the Kindle opens when it starts")
@@ -247,6 +259,13 @@ def main(argv=None):
     s.add_argument("--preview", action="store_true", help="render locally only")
     s.add_argument("--out", help="where to save the PNG")
     s.set_defaults(fn=cmd_dashboard)
+
+    s = sub.add_parser("slides", help="lock-screen slides: the next one shows each time the Kindle sleeps")
+    s.add_argument("--config", help="slides file (default ~/Kindle/slides.toml)")
+    s.add_argument("--preview", action="store_true", help="draw on the computer only")
+    s.add_argument("--out", help="folder for the PNGs (default ~/.cleanyourkindle/slides)")
+    s.add_argument("--open", action="store_true", help="open the preview sheet when done")
+    s.set_defaults(fn=cmd_slides)
 
     sub.add_parser("restore", help="remove what this tool added and re-allow updates").set_defaults(fn=cmd_restore)
 

@@ -119,8 +119,8 @@ def add(t: Transport | None, sources: list[str], model: str, *, search: str | No
 
 
 def set_sleep_screen(t: Transport, mode: str) -> None:
-    """Tell the KOReader patch what to show on sleep: 'wallpapers' or 'dashboard'."""
-    if mode not in ("wallpapers", "dashboard"):
+    """Tell the KOReader patch what to show on sleep: 'wallpapers', 'slides' or 'dashboard'."""
+    if mode not in ("wallpapers", "slides", "dashboard"):
         raise ValueError(mode)
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:

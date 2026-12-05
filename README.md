@@ -64,6 +64,32 @@ Everything is also available step by step:
 
 Amazon patches these. Always check [kindlemodding.org](https://kindlemodding.org/jailbreaking/) first.
 
+## Lock-screen slides
+Several dashboards, one per sleep: the Kindle shows the **next slide each time it goes to sleep**,
+so it costs no battery. Slides are drawn on your computer as finished e-ink images; the Kindle only
+displays them.
+
+Edit `~/Kindle/slides.toml` (created on first run from [dashboard/slides.toml](dashboard/slides.toml)):
+
+| Slide | Shows |
+|---|---|
+| `today` | greeting, next two days of events, to-do |
+| `agenda` / `month` | this week's events / month grid + upcoming |
+| `todo` | big to-do list (inline, or a `todo.txt` file) |
+| `wallpaper` | an anime wallpaper; the Kindle swaps in the next one each time it wakes |
+| `collage` | 1-6 of your photos from `~/Kindle/Photos`, a new pick every day |
+| `reading` | current book, progress, streak, a quote |
+| `news` | RSS/Atom headlines |
+| `custom` | your own rows of widgets |
+
+Calendars: paste the private ICS link (Google: *Secret address in iCal format*; Apple: public
+`webcal://` link) into `ics = [...]`. Then:
+
+```bash
+./ckindle slides --preview --open   # look at them on the computer
+./ckindle slides                    # send them (plain ./ckindle also refreshes them)
+```
+
 ## Dashboard
 Edit [dashboard/dashboard.toml](dashboard/dashboard.toml). Rows go top to bottom with a relative
 `height`; widgets go left to right with a relative `weight`. Weather uses Open-Meteo (no API key).

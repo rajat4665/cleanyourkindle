@@ -41,7 +41,10 @@ def test_first_run_does_everything_and_stages_first_boot(fake_world, capsys):
     assert calls[:2] == ["backup", "setup"] and calls[-1] == "eject"
     assert (r / "documents/books/mine.epub").exists()
     assert "walls:studio ghibli" in calls and "free" in calls
-    assert (r / wallpapers.SLEEP_FILE).read_text().strip() == "wallpapers"
+    # Lock-screen slides are the default sleep screen, with a slides.toml to edit in the inbox
+    assert (r / wallpapers.SLEEP_FILE).read_text().strip() == "slides"
+    assert (inbox / "slides.toml").exists()
+    assert any(n.endswith("-today.png") for n in kindle.listdir("cleanyourkindle/slides"))
     em = (r / "emergency.sh").read_text()
     assert go.EMERGENCY_MARK in em and "rm -f /mnt/us/emergency.sh" in em
     assert "tap 'CleanYourKindle Setup'" in capsys.readouterr().out

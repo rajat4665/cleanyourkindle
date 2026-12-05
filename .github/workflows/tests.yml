@@ -17,7 +17,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Install
         run: |
-          pip install Pillow pytest
+          pip install Pillow recurring-ical-events pytest luaparser
           if [ "$RUNNER_OS" = Linux ]; then sudo apt-get install -y shellcheck lua5.1 fonts-dejavu-core; else brew install shellcheck lua; fi
       - name: Test
         run: python -m pytest -q tests

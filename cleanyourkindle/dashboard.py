@@ -5,7 +5,8 @@ relative `weight`. Rendered on your computer as a 16-level greyscale PNG at the
 Kindle's exact resolution, then pushed to /mnt/us/cleanyourkindle/dashboard.png
 where the KUAL menu shows it and KOReader uses it as the sleep screen.
 
-Widgets: header, calendar, weather, reading, library, todo, quote, text, image.
+Widgets: header, calendar, weather, reading, library, todo, quote, text, image,
+agenda (ICS calendars), news (RSS), collage (photo grid).
 """
 from __future__ import annotations
 
@@ -71,12 +72,13 @@ class Ctx:
     fonts: dict
     stats_db: Path | None = None
     library: dict | None = None
+    text: float = 1.0          # extra text scale (bigger on low-resolution screens)
 
     def px(self, v: float) -> int:
         return int(v * self.scale)
 
     def f(self, kind: str, size: float):
-        return font(kind, self.px(size), self.fonts)
+        return font(kind, max(9, int(size * self.scale * self.text)), self.fonts)
 
 
 def wrap(draw: ImageDraw.ImageDraw, text: str, fnt, width: int, max_lines: int = 99) -> list[str]:
@@ -321,8 +323,170 @@ def w_image(d, img, ctx: Ctx, box, opt):
     img.paste(pic, (int(x + (w - pic.width) / 2), int(y + (h - pic.height) / 2)))
 
 
+def _unavailable(d, ctx: Ctx, xy, what: str, e: Exception):
+    d.text(xy, f"{what} unavailable ({type(e).__name__})", font=ctx.f("sans", 22), fill=MID)
+
+
+def _day_label(day: dt.date, today: dt.date) -> str:
+    if day == today:
+        return "Today"
+    if day == today + dt.timedelta(days=1):
+        return "Tomorrow"
+    return day.strftime("%A %-d %b")
+
+
+def w_agenda(d, img, ctx: Ctx, box, opt):
+    """Upcoming events from Google/Apple/Outlook calendars (ICS links or files)."""
+    from . import feeds
+    x, y, w, h = box
+    y = title(d, ctx, box, opt.get("label", "Agenda"))
+    bottom = box[1] + h
+    try:
+        evs = opt.get("_data")
+        if evs is None:
+            if not opt.get("ics"):
+                d.text((x, y), "Add your calendar's ICS link as  ics = \"…\"", font=ctx.f("sans", 22), fill=MID)
+                return
+            start = dt.datetime.combine(ctx.now.date(), dt.time())
+            evs = feeds.events(opt["ics"], start, opt.get("days", 7))
+    except Exception as e:  # noqa: BLE001
+        _unavailable(d, ctx, (x, y), "Calendar", e)
+        return
+    today = ctx.now.date()
+    evs = [e for e in evs if e.end > ctx.now or (e.all_day and e.start.date() >= today)]
+    if not evs:
+        d.text((x, y), opt.get("empty", "Nothing planned. Enjoy your book."), font=ctx.f("serif", 28), fill=MID)
+        return
+    f_day, f_time, f_ev, f_loc = (ctx.f("sans-bold", 22), ctx.f("sans", 22),
+                                  ctx.f("serif", 28), ctx.f("sans", 18))
+    tcol = ctx.px(110)
+    last_day = None
+    for e in evs:
+        day = max(e.start.date(), today)
+        need = ctx.px(40) + (ctx.px(46) if day != last_day else 0)
+        if y + need > bottom:
+            more = len(evs) - evs.index(e)
+            d.text((x, y), f"+ {more} more", font=f_time, fill=MID)
+            break
+        if day != last_day:
+            if last_day is not None:
+                y += ctx.px(8)
+            d.text((x, y), _day_label(day, today).upper(), font=f_day, fill=MID)
+            y += ctx.px(36)
+            last_day = day
+        when = "all day" if e.all_day else e.start.strftime("%H:%M")
+        d.text((x, y + ctx.px(5)), when, font=f_time, fill=MID)
+        line = wrap(d, e.title, f_ev, w - tcol, 1)[0]
+        d.text((x + tcol, y), line, font=f_ev, fill=INK)
+        y += ctx.px(40)
+        if e.location and opt.get("show_location", False) and y + ctx.px(28) <= bottom:
+            d.text((x + tcol, y - ctx.px(4)), wrap(d, e.location, f_loc, w - tcol, 1)[0], font=f_loc, fill=MID)
+            y += ctx.px(26)
+
+
+def w_news(d, img, ctx: Ctx, box, opt):
+    """Headlines from RSS/Atom feeds."""
+    from . import feeds
+    x, y, w, h = box
+    y = title(d, ctx, box, opt.get("label", "News"))
+    bottom = box[1] + h
+    try:
+        items = opt.get("_data")
+        if items is None:
+            if not opt.get("feeds"):
+                d.text((x, y), "Add RSS links as  feeds = [\"…\"]", font=ctx.f("sans", 22), fill=MID)
+                return
+            items = feeds.headlines(opt["feeds"], opt.get("limit", 8))
+    except Exception as e:  # noqa: BLE001
+        _unavailable(d, ctx, (x, y), "News", e)
+        return
+    f_t, f_s = ctx.f("serif", 28), ctx.f("sans", 18)
+    for it in items:
+        lines = wrap(d, it.title, f_t, w - ctx.px(24), 2)
+        need = len(lines) * ctx.px(38) + ctx.px(34)
+        if y + need > bottom:
+            break
+        d.ellipse((x, y + ctx.px(14), x + ctx.px(9), y + ctx.px(23)), fill=INK)
+        for ln in lines:
+            d.text((x + ctx.px(24), y), ln, font=f_t, fill=INK)
+            y += ctx.px(38)
+        if it.source and opt.get("show_source", True):
+            d.text((x + ctx.px(24), y), it.source, font=f_s, fill=MID)
+        y += ctx.px(34)
+
+
+COLLAGE_IMG = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"}
+
+
+def _collage_cells(n: int, x: int, y: int, w: int, h: int, gap: int) -> list[tuple[int, int, int, int]]:
+    """Cell boxes for n photos: 1 full, 2 stacked, 3 = big + two, 4 = 2x2, 5 = 2 + 3, 6 = 2x3."""
+    def row(yy, hh, k):
+        cw = (w - gap * (k - 1)) / k
+        return [(int(x + i * (cw + gap)), int(yy), int(cw), int(hh)) for i in range(k)]
+    if n <= 1:
+        return [(x, y, w, h)]
+    layouts = {2: [1, 1], 3: [1, 2], 4: [2, 2], 5: [2, 3], 6: [2, 2, 2]}
+    rows = layouts.get(n, [2, 2, 2])
+    weights = [1.4 if (n == 3 and i == 0) else 1 for i in range(len(rows))]
+    avail = h - gap * (len(rows) - 1)
+    out, yy = [], y
+    for k, wt in zip(rows, weights):
+        hh = avail * wt / sum(weights)
+        out += row(yy, hh, k)
+        yy += hh + gap
+    return out
+
+
+def collage_pool(sources: list[str] | str) -> list[Path]:
+    if isinstance(sources, str):
+        sources = [sources]
+    pool: list[Path] = []
+    for s in sources:
+        p = Path(s).expanduser()
+        if p.is_dir():
+            pool += sorted(f for f in p.rglob("*") if f.suffix.lower() in COLLAGE_IMG
+                           and not f.name.startswith("."))
+        elif p.suffix.lower() in COLLAGE_IMG and p.exists():
+            pool.append(p)
+    return pool
+
+
+def w_collage(d, img, ctx: Ctx, box, opt):
+    """A grid of 1-6 photos picked from files/folders; a different pick each day (or each render)."""
+    import random
+    x, y, w, h = box
+    pool = collage_pool(opt.get("images", []))
+    if not pool:
+        d.text((x, y), "Add photos as  images = [\"~/Pictures/Kindle\"]", font=ctx.f("sans", 22), fill=MID)
+        return
+    n = max(1, min(6, int(opt.get("count", 4)), len(pool)))
+    seed = opt.get("seed", "daily")
+    rng = random.Random(ctx.now.date().toordinal() if seed == "daily" else
+                        None if seed == "random" else seed)
+    picks = rng.sample(pool, n)
+    gap = ctx.px(opt.get("gap", 12))
+    for (cx, cy, cw, ch), p in zip(_collage_cells(n, x, y, w, h, gap), picks):
+        try:
+            pic = ImageOps.exif_transpose(Image.open(p)).convert("L")
+        except Exception:  # noqa: BLE001  (one broken photo must not blank the slide)
+            d.rectangle((cx, cy, cx + cw, cy + ch), outline=SOFT, width=max(1, ctx.px(2)))
+            continue
+        pic = ImageOps.autocontrast(ImageOps.fit(pic, (max(1, cw), max(1, ch)), Image.LANCZOS,
+                                                 centering=(0.5, 0.4)), cutoff=1)
+        img.paste(pic, (cx, cy))
+    if opt.get("caption"):
+        cap = ctx.now.strftime(opt["caption"]) if "%" in opt["caption"] else opt["caption"]
+        fnt = ctx.f("serif-bold", opt.get("caption_size", 40))
+        tw = d.textlength(cap, font=fnt)
+        pad = ctx.px(18)
+        bx0, by1 = x + pad, y + h - pad
+        d.rectangle((bx0, by1 - fnt.size - 2 * pad, bx0 + tw + 2 * pad, by1), fill=PAPER)
+        d.text((bx0 + pad, by1 - fnt.size - pad * 1.3), cap, font=fnt, fill=INK)
+
+
 WIDGETS = {"header": w_header, "calendar": w_calendar, "weather": w_weather, "reading": w_reading,
-           "library": w_library, "todo": w_todo, "quote": w_quote, "text": w_text, "image": w_image}
+           "library": w_library, "todo": w_todo, "quote": w_quote, "text": w_text, "image": w_image,
+           "agenda": w_agenda, "news": w_news, "collage": w_collage}
 
 
 # ----------------------------------------------------------------- render
@@ -343,7 +507,9 @@ def render(cfg: dict, model: str = "pw4", *, now: dt.datetime | None = None,
     if cfg.get("landscape"):
         W, H = H, W
     scale = W / 1072
-    ctx = Ctx(cfg, now or dt.datetime.now(), scale, cfg.get("fonts", {}), stats_db, library)
+    # 600x800 (167 ppi) panels: same layout, text 20% larger so small labels stay readable.
+    text = cfg.get("text_size", 1.2 if min(W, H) <= 600 else 1.0)
+    ctx = Ctx(cfg, now or dt.datetime.now(), scale, cfg.get("fonts", {}), stats_db, library, text)
     img = Image.new("L", (W, H), PAPER)
     d = ImageDraw.Draw(img)
     margin, gap = ctx.px(cfg.get("margin", 56)), ctx.px(cfg.get("gap", 40))

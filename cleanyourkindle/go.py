@@ -13,7 +13,7 @@ from __future__ import annotations
 import datetime as dt
 from pathlib import Path
 
-from . import books, device, freebooks, ops, wallpapers
+from . import books, device, freebooks, ops, slides, wallpapers
 from .device import USB, State, Transport
 
 INBOX_DIRS = {"Books": "your ebooks (EPUB, PDF, MOBI, AZW3...)",
@@ -79,8 +79,13 @@ def sync_content(t: Transport, st: State, inbox: Path) -> None:
                 wallpapers.add(t, [], st.model, search=query, count=n, set_sleep=False)
             except Exception as e:  # noqa: BLE001  (offline: skip, the rest still works)
                 print(f"  wallpapers skipped ({e})")
-    if not t.exists(wallpapers.SLEEP_FILE) and t.listdir(wallpapers.DEVICE_DIR):
-        wallpapers.set_sleep_screen(t, "wallpapers")
+    # Lock-screen slides from ~/Kindle/slides.toml (created the first time): fresh calendar,
+    # to-do and reading stats on every run. They become the sleep screen unless you picked another.
+    try:
+        slides.run(t, st.model, set_sleep=not t.exists(wallpapers.SLEEP_FILE),
+                   default_config=inbox / "slides.toml")
+    except Exception as e:  # noqa: BLE001  (a bad slides.toml must not stop the sync)
+        print(f"  slides skipped ({e})")
     if not t.listdir(freebooks.FOLDER):
         try:
             freebooks.add(t, None, 10)
@@ -105,7 +110,7 @@ def run(st: State, via: str = "auto", inbox: Path | None = None) -> None:
         ops.backup(t)
     ops.setup(t, st)
 
-    print("\n2/4  Books, manga, wallpapers")
+    print("\n2/4  Books, manga, wallpapers, lock-screen slides")
     sync_content(t, st, inbox)
 
     print("\n3/4  Open KOReader when the Kindle starts")
@@ -138,6 +143,6 @@ def run(st: State, via: str = "auto", inbox: Path | None = None) -> None:
 
     print("\nDone. Unplug the Kindle." + (
         "\nOne time only: in your library, tap 'CleanYourKindle Setup'. KOReader opens within ~2 minutes,\n"
-        "and from then on every time the Kindle starts; wallpapers show on the sleep screen." if first_boot else ""))
+        "and from then on every time the Kindle starts; your slides show on the sleep screen." if first_boot else ""))
     print(f"Next time: put files in {inbox}/, plug in, tap 'Share with computer' on the Kindle,\n"
           "and run ./ckindle again.")
