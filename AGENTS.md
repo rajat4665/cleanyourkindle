@@ -14,6 +14,10 @@ whenever a step needs them. Ask before anything that erases data.
   A file the user puts in `~/.cleanyourkindle/downloads/manual/` overrides the download.
 
 ## Flow
+**Normal case: plain `./ckindle`** (`cleanyourkindle/go.py`) does steps 5-10 in one go and is safe to
+re-run. It needs model+firmware recorded and a jailbroken Kindle. The steps below are for first-time
+jailbreaks and debugging.
+
 1. `./ckindle status` (the launcher creates `.venv` and installs requirements on first run)
 2. `./ckindle detect --model pw4 --firmware 5.16.2.1.1` (user reads both from
    Settings > Device Options > Device Info). Models: pw3 pw4 pw5 pw6 basic oasis scribe.
@@ -37,7 +41,12 @@ whenever a step needs them. Ask before anything that erases data.
    (`dashboard/preview.png`, open it and look), then `./ckindle dashboard` to send it.
 9. Wallpapers: `./ckindle wallpapers --search "<series>"` or local images/folders; `./ckindle sleep dashboard`
    switches back. Free books: `./ckindle free-books ["query"]`.
-10. `./ckindle status` at any point: the checklist and the next step. `./ckindle doctor` for raw checks. `./ckindle restore` undoes this tool's changes.
+10. Everyday use is one app: KOReader > Tools > CleanYourKindle (`koreader/plugins/cleanyourkindle.koplugin`).
+    "Open KOReader when the Kindle starts" installs `kual/cleanyourkindle/upstart/cleanyourkindle-boot.conf`
+    into `/etc/upstart` via `bin/bootctl.sh` (root, `mntroot rw`). Ask the user before switching it on.
+    It is a one-shot task (never `respawn`), skipped if `/mnt/us/STOCK` exists, logic in `bin/boot.sh`
+    (crash guard: 3 boots with KOReader closing within 20 s switch it off).
+11. `./ckindle status` at any point: the checklist and the next step. `./ckindle doctor` for raw checks. `./ckindle restore` undoes this tool's changes.
 
 ## Layout
 - `cleanyourkindle/firmware.py` – version parsing, which jailbreak, which KOReader build, screen sizes
@@ -48,6 +57,7 @@ whenever a step needs them. Ask before anything that erases data.
 - `cleanyourkindle/wallpapers.py` – e-ink wallpaper conversion, Wallhaven search, `sleep` mode file
 - `cleanyourkindle/freebooks.py` – Project Gutenberg (Gutendex) download into `documents/Free Books`
 - `cleanyourkindle/checklist.py` – `ckindle status`
+- `koreader/plugins/cleanyourkindle.koplugin/` – the CleanYourKindle menu inside KOReader
 - `cleanyourkindle/dashboard.py` – widget renderer; add a widget by writing `w_<name>` and adding it to `WIDGETS`
 - `kual/cleanyourkindle/` – on-device KUAL menu (shell, busybox only)
 - `koreader/patches/2-cleanyourkindle-ui.lua` – KOReader home-screen defaults

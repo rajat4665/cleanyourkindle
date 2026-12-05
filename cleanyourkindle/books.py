@@ -122,8 +122,9 @@ def collect(p: Path) -> list[Path]:
 
 
 def add(t: Transport, paths: list[Path], model: str, *, manga: bool = True, stock: bool = False,
-        collection: str | None = None, dry_run: bool = False) -> list[str]:
-    """Copy books / converted comics to the Kindle. Returns device paths written."""
+        collection: str | None = None, dry_run: bool = False, skip_existing: bool = False) -> list[str]:
+    """Copy books / converted comics to the Kindle. Returns device paths written.
+    skip_existing: leave out anything already on the Kindle (for repeated syncs of one folder)."""
     profile = fwm.MODELS.get(model, fwm.MODELS["pw4"])[2]
     files: list[Path] = []
     for p in paths:
@@ -140,6 +141,13 @@ def add(t: Transport, paths: list[Path], model: str, *, manga: bool = True, stoc
                 print(f"  skip  {f.name} (DRM-protected; buy DRM-free or read it in the Kindle app)")
                 continue
             sub = collection or ("manga" if (k == "comic" and manga) else "comics" if k == "comic" else "books")
+            if skip_existing and t is not None:
+                title = f.stem if f.is_file() else f.name   # what kcc() names its output
+                names = [f.name] if k == "book" else [f"{title}{e}" for e in (".cbz", ".mobi", ".epub")]
+                if k == "book" and stock and f.suffix.lower() not in STOCK_OK:
+                    names = [f"{f.stem}.azw3"]
+                if any(t.exists(f"documents/{sub}/{n}") for n in names):
+                    continue
             if dry_run:
                 print(f"  would add {f.name} -> documents/{sub}/ ({k})")
                 continue

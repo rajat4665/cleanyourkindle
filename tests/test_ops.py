@@ -33,8 +33,11 @@ def test_restore_removes_only_our_files(kindle):
     (kindle.root / "koreader" / "patches" / "9-user-own.lua").write_text("-- mine")
     (kindle.root / "documents" / "keep.epub").write_text("x")
     ops.block_ota(kindle, st)
+    assert (kindle.root / "koreader/plugins/cleanyourkindle.koplugin/main.lua").exists()
+    assert (kindle.root / "koreader/plugins/cleanyourkindle.koplugin/_meta.lua").exists()
     ops.restore(kindle, st)
     r = kindle.root
+    assert not (r / "koreader/plugins/cleanyourkindle.koplugin").exists()
     assert not (r / "extensions" / "cleanyourkindle").exists()
     assert not (r / "koreader" / "patches" / "2-cleanyourkindle-ui.lua").exists()
     assert not (r / ops.OTA_BLOCKER).exists()
@@ -283,3 +286,21 @@ def test_kual_mrpi_downloaded_when_not_in_manual(kindle, isolated_home, monkeypa
     monkeypatch.setattr(ops, "fetch_url", lambda url, name: got.append(name) or src / name)
     ops.install_kual_mrpi(kindle)
     assert got == ["kual-mrinstaller-khf.zip", "PEKI.zip"]
+
+
+def test_boot_into_over_usb(kindle, capsys):
+    ops.install_extras(kindle)
+    (kindle.root / ops.BOOT_FLAG).touch()
+    ops.boot_into(kindle, "amazon")
+    assert not (kindle.root / ops.BOOT_FLAG).exists()
+    ops.boot_into(kindle, "koreader")          # needs root on the Kindle: only instructions
+    assert "Open KOReader when the Kindle starts" in capsys.readouterr().out
+    assert (kindle.root / "extensions/cleanyourkindle/upstart/cleanyourkindle-boot.conf").exists()
+    assert (kindle.root / "extensions/cleanyourkindle/bin/bootctl.sh").exists()
+
+
+def test_restore_makes_boot_trigger_inert(kindle):
+    ops.install_extras(kindle)
+    (kindle.root / ops.BOOT_FLAG).touch()
+    ops.restore(kindle, State())
+    assert not (kindle.root / ops.BOOT_FLAG).exists()

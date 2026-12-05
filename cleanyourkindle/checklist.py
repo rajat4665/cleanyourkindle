@@ -45,9 +45,11 @@ def items(t: Transport | None, st: State) -> list[Item]:
         Item("MRPI (package installer) installed", ex("extensions/MRInstaller"), "./ckindle setup"),
         Item("KOReader installed", (ex("koreader/koreader.sh") and ex("extensions/koreader")) if on else None,
              "./ckindle setup   (then open it: Library > KUAL > KOReader)"),
-        Item("CleanYourKindle menu + home-screen patch",
-             (ex("extensions/cleanyourkindle") and ex("koreader/patches/2-cleanyourkindle-ui.lua")) if on else None,
+        Item("CleanYourKindle menu in KOReader (Tools > CleanYourKindle)",
+             (ex(f"koreader/plugins/{ops.PLUGIN}/main.lua") and ex("koreader/patches/2-cleanyourkindle-ui.lua"))
+             if on else None,
              "./ckindle install-extras"),
+        Item("Kindle opens straight into KOReader", ex(ops.BOOT_FLAG), f"On the Kindle: {ops.OPEN_AT_START}"),
         Item("Wi-Fi (no cable) connection", ssh,
              "In KOReader: Tools (wrench) > More tools > SSH server > Login without password + Start, "
              "then ./ckindle connect <ip shown there>"),

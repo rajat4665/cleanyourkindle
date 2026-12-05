@@ -80,6 +80,18 @@ def cmd_sleep(a, st: State):
     print(f"Sleep screen set to {a.mode}. It applies the next time KOReader starts.")
 
 
+def cmd_boot(a, st: State):
+    from . import ops
+    st.boot_koreader = a.target == "koreader"
+    st.save()
+    ops.boot_into(connect(st, a.via), a.target)
+
+
+def cmd_go(a, st: State):
+    from . import go
+    go.run(st, a.via, Path(a.inbox).expanduser() if a.inbox else None)
+
+
 def cmd_freebooks(a, st: State):
     from . import freebooks
     t = None if a.dry_run else connect(st, a.via)
@@ -166,7 +178,9 @@ def cmd_restore(a, st):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="ckindle", description=__doc__)
     p.add_argument("--via", choices=["auto", "usb", "ssh"], default="auto", help="how to reach the Kindle")
-    sub = p.add_subparsers(dest="cmd", required=True)
+    p.add_argument("--inbox", help="folder to sync from (default ~/Kindle)")
+    p.set_defaults(fn=cmd_go)   # plain `./ckindle`: do everything
+    sub = p.add_subparsers(dest="cmd")
 
     s = sub.add_parser("detect", help="find the Kindle, record model + firmware, pick a jailbreak")
     s.add_argument("--model", choices=sorted(fwm.MODELS))
@@ -178,6 +192,7 @@ def main(argv=None):
     s.add_argument("--port", type=int, default=2222, help="2222 = KOReader SSH, 22 = USBNetLite")
     s.set_defaults(fn=cmd_connect)
 
+    sub.add_parser("go", help="do everything (same as plain ./ckindle)").set_defaults(fn=cmd_go)
     sub.add_parser("status", help="checklist: what is done, and what to do next").set_defaults(fn=cmd_status)
     sub.add_parser("doctor", help="check what is installed").set_defaults(fn=cmd_doctor)
 
@@ -191,6 +206,10 @@ def main(argv=None):
     s = sub.add_parser("sleep", help="what the sleep screen shows")
     s.add_argument("mode", choices=["wallpapers", "dashboard"])
     s.set_defaults(fn=cmd_sleep)
+
+    s = sub.add_parser("boot", help="what the Kindle opens when it starts")
+    s.add_argument("target", choices=["koreader", "amazon"])
+    s.set_defaults(fn=cmd_boot)
 
     s = sub.add_parser("free-books", help="free public-domain ebooks from Project Gutenberg")
     s.add_argument("query", nargs="?", help="title or author; empty = most popular")

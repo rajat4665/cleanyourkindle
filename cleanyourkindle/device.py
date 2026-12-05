@@ -23,7 +23,8 @@ def home() -> Path:
     return Path(os.environ.get("CKINDLE_HOME") or Path.home() / ".cleanyourkindle")
 
 USB_MOUNTS = [Path("/Volumes/Kindle"), Path("/media") / os.environ.get("USER", "") / "Kindle"]
-DEVICE_ROOT = "/mnt/us"  # the USB-visible partition, as seen from the Kindle's shell
+DEVICE_ROOT = "/mnt/us"
+MTP_MODELS = {"pw5", "pw6", "basic", "scribe"}  # macOS can't mount these (MTP); older ones are USB drives  # the USB-visible partition, as seen from the Kindle's shell
 
 
 @dataclass
@@ -34,6 +35,7 @@ class State:
     port: int = 2222
     jailbroken: bool = False
     ota_blocked: bool = False
+    boot_koreader: bool = True   # open KOReader when the Kindle starts (`ckindle boot amazon` = off)
     history: list[str] = field(default_factory=list)
 
     @classmethod
@@ -198,6 +200,12 @@ def connect(state: State, prefer: str = "auto") -> Transport:
     root = usb_root()
     if root and prefer in ("auto", "usb"):
         return USB(root)
+    if usb_seen_as_mtp() and state.model not in MTP_MODELS:
+        raise RuntimeError(
+            "The Kindle is plugged in but is not sharing its storage. That happens while KOReader is\n"
+            "  open (the Kindle only shares it from the Amazon home screen) or while it is asleep.\n"
+            "  On the Kindle: KOReader menu > Exit (or wake it up), and it appears within a few seconds.\n"
+            "  Or skip the cable: KOReader > Tools > More tools > SSH server, then `ckindle connect <ip>`.")
     if usb_seen_as_mtp():
         raise RuntimeError(
             "A Kindle is plugged in but macOS can't mount it (newer Paperwhites use MTP).\n"

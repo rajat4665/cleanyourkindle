@@ -48,6 +48,18 @@
           "name": "Restart Kindle UI",
           "priority": 9,
           "action": "bin/restart-ui.sh"
+        },
+        {
+          "name": "Open KOReader at start: ON",
+          "priority": 6,
+          "action": "bin/bootctl.sh",
+          "params": "on"
+        },
+        {
+          "name": "Open KOReader at start: OFF",
+          "priority": 7,
+          "action": "bin/bootctl.sh",
+          "params": "off"
         }
       ]
     }

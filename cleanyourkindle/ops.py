@@ -286,22 +286,51 @@ def install_kual_mrpi(t: Transport) -> None:
             raise RuntimeError(f"{kual.name} has neither KUAL.sh/KUAL.jar nor an *_install.bin. See {KUAL_GUIDE}")
 
 
+PLUGIN = "cleanyourkindle.koplugin"
+
+
 def install_extras(t: Transport) -> None:
     """Our KUAL menu + KOReader UI patch + dashboard folder."""
     t.put(REPO_ROOT / "kual" / "cleanyourkindle", "extensions/cleanyourkindle")
     for p in (REPO_ROOT / "koreader" / "patches").glob("*.lua"):
         t.put(p, f"koreader/patches/{p.name}")
+    t.put(REPO_ROOT / "koreader" / "plugins" / PLUGIN, f"koreader/plugins/{PLUGIN}")
     t.mkdir("cleanyourkindle")
-    print("  CleanYourKindle KUAL menu + KOReader UI patch installed")
+    print("  CleanYourKindle installed: KOReader > Tools > CleanYourKindle (KUAL menu kept as a backup)")
+
+
+BOOTCTL = "/mnt/us/extensions/cleanyourkindle/bin/bootctl.sh"
+BOOT_FLAG = "cleanyourkindle/boot-koreader"
+OPEN_AT_START = "KOReader > Tools > CleanYourKindle > Open KOReader when the Kindle starts"
+
+
+def boot_into(t: Transport, target: str) -> None:
+    """target 'koreader' or 'amazon'. Installing the start-up trigger needs root on the Kindle,
+    so over USB only 'amazon' (removing the flag) is possible; 'koreader' is one tap in KOReader."""
+    if target not in ("koreader", "amazon"):
+        raise ValueError(target)
+    if t.name == "ssh":
+        print("  " + t.shell(f"/bin/sh {BOOTCTL} {'on' if target == 'koreader' else 'off'}").strip())
+    elif target == "amazon":
+        t.remove(BOOT_FLAG)
+        print("  The Kindle will start on the Amazon home screen.")
+    else:
+        print(f"  Over USB this has to be switched on from the Kindle: {OPEN_AT_START}.\n"
+              "  (Or connect over Wi-Fi with `ckindle connect <ip>` and run this again.)")
 
 
 def restore(t: Transport, state: State) -> None:
     """Undo what this tool added. The jailbreak itself stays (it is harmless when idle)."""
+    if t.name == "ssh" and t.exists(BOOTCTL):
+        t.shell(f"/bin/sh {BOOTCTL} remove")   # takes the trigger out of /etc/upstart
+        print("  removed the start-up trigger")
     for rel in ("extensions/cleanyourkindle", "cleanyourkindle",
-                "koreader/patches/2-cleanyourkindle-ui.lua"):
+                "koreader/patches/2-cleanyourkindle-ui.lua", f"koreader/plugins/{PLUGIN}"):
         if t.exists(rel):
             t.remove(rel)
             print(f"  removed {rel}")
     unblock_ota(t, state)
+    if t.name != "ssh":
+        print("  Start-up trigger is now inactive (its flag is gone). To delete it as well, run restore over Wi-Fi.")
     print("  To remove KOReader too: delete /koreader and /extensions/koreader.\n"
           "  A factory reset or firmware update removes the jailbreak.")
