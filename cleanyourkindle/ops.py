@@ -183,19 +183,26 @@ def setup(t: Transport, state: State, with_koreader: bool = True) -> None:
     print(f"  hotfix staged ({hot.name}): Settings > ⋮ > Update Your Kindle, then run the "
           "'Run Hotfix' booklet once. It keeps the jailbreak across reboots.")
 
-    kual = manual_file("*KUAL*", "KUAL (launcher for extensions)",
-                       "https://kindlemodding.org/jailbreaking/post-jailbreak/installing-kual-mrpi/")
-    if kual:
-        if kual.suffix in (".zip", ".gz", ".xz", ".tar"):
-            stage_archive(t, kual)
-        else:
-            t.put(kual, f"documents/{kual.name}")
-        print("  KUAL staged")
-    mrpi = manual_file("*MRPI*", "MRPI (package installer)",
-                       "https://kindlemodding.org/jailbreaking/post-jailbreak/installing-kual-mrpi/")
+    # KUAL and MRPI go in together (kindlemodding.org): MRPI's extensions/ + mrpackages/ to the
+    # root, the KUAL Booklet *_install.bin into mrpackages/, then `;log mrpi` in the Kindle search.
+    guide = "https://kindlemodding.org/jailbreaking/post-jailbreak/installing-kual-mrpi/"
+    mrpi = manual_file("*MRPI*", "MRPI (package installer)", guide)
+    kual = manual_file("*KUAL*", "KUAL Booklet (coplate build, for firmware 5.9+)", guide)
     if mrpi:
         stage_archive(t, mrpi)
         print("  MRPI staged")
+    if kual:
+        t.mkdir("mrpackages")
+        if kual.suffix == ".bin":
+            t.put(kual, f"mrpackages/{kual.name}")
+        else:  # a zip/tar that contains the *_install.bin
+            with tempfile.TemporaryDirectory() as tmp:
+                _safe_extract(kual, Path(tmp))
+                for b in Path(tmp).rglob("*install*.bin"):
+                    t.put(b, f"mrpackages/{b.name}")
+        print("  KUAL staged in mrpackages/")
+    if mrpi and kual:
+        print("  On the Kindle: type  ;log mrpi  in the search bar and press Enter. KUAL appears in the library.")
 
     if with_koreader:
         flav = fwm.koreader_flavour(state.firmware)

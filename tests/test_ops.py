@@ -204,3 +204,22 @@ def test_state_ignores_unknown_keys(isolated_home):
     isolated_home.mkdir(parents=True)
     (isolated_home / "state.json").write_text(json.dumps({"model": "pw5", "future_key": 1}))
     assert State.load().model == "pw5"
+
+
+def test_setup_places_kual_in_mrpackages(kindle, isolated_home, monkeypatch, tmp_path):
+    man = isolated_home / "downloads" / "manual"
+    man.mkdir(parents=True)
+    with zipfile.ZipFile(man / "MRPI-20230101.zip", "w") as z:
+        z.writestr("extensions/MRInstaller/config.xml", "<x/>")
+        z.writestr("mrpackages/.keep", "")
+    with zipfile.ZipFile(man / "KUAL-coplate.zip", "w") as z:
+        z.writestr("KUAL/Update_KUALBooklet_v2.0_install.bin", "bin")
+    hot = tmp_path / "Update_hotfix_universal.bin"
+    hot.write_bytes(b"h")
+    monkeypatch.setattr(ops, "fetch_release", lambda repo, pat: hot)
+    ops.setup(kindle, State(firmware="5.16.2.1.1"), with_koreader=False)
+    r = kindle.root
+    assert (r / "extensions/MRInstaller/config.xml").exists()
+    assert (r / "mrpackages/Update_KUALBooklet_v2.0_install.bin").exists()
+    assert (r / "Update_hotfix_universal.bin").exists()
+    assert (r / ops.OTA_BLOCKER).is_dir()
